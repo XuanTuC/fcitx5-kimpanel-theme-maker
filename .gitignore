@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 编辑器/工具本地状态
+.mimocode/
+
+# 上游参考项目（chalmery/gnome-kimpanel-mac-theme 的克隆，不属于本项目）
+gnome-kimpanel-mac-theme/
+
+# 本地草稿与测试素材
+skin-editor/*.png
+skin-editor/*.jpg
+skin-editor/*.html
+skin-editor/.comments/
+skin-editor/我的皮肤/
