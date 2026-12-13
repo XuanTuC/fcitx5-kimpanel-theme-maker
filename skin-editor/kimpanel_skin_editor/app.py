@@ -248,7 +248,7 @@ class EditorWindow:
         screen_w = self.win.winfo_screenwidth()
         screen_h = self.win.winfo_screenheight()
         win_w = min(1320, screen_w - 80)
-        win_h = min(880, screen_h - 80)
+        win_h = min(980, screen_h - 80)   # 右栏（预览+按钮+提示）需要足够高度
         x = max(0, (screen_w - win_w) // 2)
         y = max(0, (screen_h - win_h) // 2)
         self.win.geometry(f"{win_w}x{win_h}+{x}+{y}")
@@ -285,6 +285,7 @@ class EditorWindow:
         style.configure("Ok.TLabel", foreground="#2e7d32", font=("Sans", 9))
         style.configure("TButton", padding=(14, 6), font=("Sans", 10))
         style.configure("Accent.TButton", padding=(14, 6), font=("Sans", 10), foreground="#2563eb")
+        style.configure("Action.TButton", padding=(12, 3), font=("Sans", 10))
         style.configure("TEntry", fieldbackground="#ffffff", padding=4)
         style.configure("TSpinbox", fieldbackground="#ffffff", padding=10)
         style.map("TButton", background=[("active", "#e8e8ed")])
@@ -558,7 +559,7 @@ class EditorWindow:
         parent.add(frame, weight=1)
 
         title_row = ttk.Frame(frame)
-        title_row.pack(anchor="w", fill="x")
+        title_row.pack(side="top", anchor="w", fill="x")
         ttk.Label(title_row, text="模拟候选框效果：", style="Hint.TLabel").pack(side="left")
         self._layout_label = ttk.Label(title_row, text="", style="Hint.TLabel")
         self._layout_label.pack(side="left", padx=8)
@@ -568,50 +569,59 @@ class EditorWindow:
                                             command=self._on_change)
         self._dark_toggle.pack(side="right")
 
-        # -- 模拟候选框（高度随内容自适应，竖排不会被裁掉）--
-        self.preview_bg = tk.Canvas(frame, width=346, height=140, highlightthickness=0,
-                                    background="#e8e8ed")
-        self.preview_bg.pack(fill="both", expand=True, pady=(0, 6))
-        self.preview_bg.bind("<Configure>", lambda e: self._schedule_preview(150))
+        # 底部固定区先 pack 到 side="bottom"：pack 是按顺序分配空间的，
+        # 后 pack 的控件在窗口不够高时会被裁掉。把这些常驻信息锚在底部，
+        # 窗口再矮也能看见，被压缩的只会是中间的预览画布。
+        hint = ttk.Label(frame, style="Hint.TLabel", wraplength=460, justify="left",
+                         text="操作顺序：保存到库 → 导出皮肤包 → 安装（装完注销重登或点『立即重载』）")
+        hint.pack(side="bottom", fill="x", pady=(8, 0))
+        ToolTip(hint, "1) 调整各项，预览实时变化。\n"
+                      "2) 满意后『保存到库』。\n"
+                      "3) 『导出皮肤包』生成可分享目录。\n"
+                      "4) 『导出并立即安装』写入本机扩展目录、编译 schema，"
+                      "并把字体与横竖排写进 GSettings。\n"
+                      "5) 安装后需注销重新登录，或点『立即重载』。\n"
+                      "注意：预览为近似效果，最终以 GNOME Shell 渲染为准。")
 
-        # -- 字体效果预览（普通 / 选中 文字颜色对比）--
-        ttk.Label(frame, text="字体效果预览", style="Hint.TLabel").pack(anchor="w")
-        self.preview_font = tk.Canvas(frame, height=72, highlightthickness=0,
-                                      background="#e8e8ed")
-        self.preview_font.pack(fill="x")
-        self.preview_font.bind("<Configure>", lambda e: self._schedule_preview(150))
+        # 2×2 网格：四个按钮竖排要占 200px，横排能省下 96px 给上面的预览
+        actions = ttk.Frame(frame)
+        actions.pack(side="bottom", fill="x", pady=(6, 0))
+        for idx, (text, cmd) in enumerate((
+                ("保存到库", self.save_to_library),
+                ("导出皮肤包…", self.export_skin),
+                ("导出并立即安装", self.export_and_install),
+                ("查看生成的 CSS", self.show_css))):
+            ttk.Button(actions, text=text, style="Action.TButton", command=cmd).grid(
+                row=idx // 2, column=idx % 2, sticky="ew", padx=2, pady=2)
+        actions.columnconfigure(0, weight=1)
+        actions.columnconfigure(1, weight=1)
+
+        self.warn_label = ttk.Label(frame, text="", style="Warn.TLabel",
+                                    wraplength=460, justify="left")
+        self.warn_label.pack(side="bottom", fill="x", pady=(4, 0))
+
+        ttk.Separator(frame).pack(side="bottom", fill="x", pady=4)
 
         test_row = ttk.Frame(frame)
-        test_row.pack(fill="x", pady=(6, 6))
+        test_row.pack(side="bottom", fill="x", pady=(4, 0))
         ttk.Label(test_row, text="测试输入:").pack(side="left")
         self._test_input_var = tk.StringVar(value="ni hao")
         self._test_input_var.trace_add("write", lambda *_: self._on_change())
-        ttk.Entry(test_row, textvariable=self._test_input_var).pack(side="left", fill="x", expand=True, padx=4)
+        ttk.Entry(test_row, textvariable=self._test_input_var).pack(
+            side="left", fill="x", expand=True, padx=4)
 
-        ttk.Separator(frame).pack(fill="x", pady=6)
+        # 中部：预览画布 + 字体效果预览，占满剩余空间
+        body = ttk.Frame(frame)
+        body.pack(side="top", fill="both", expand=True, pady=(6, 0))
 
-        self.warn_label = ttk.Label(frame, text="", style="Warn.TLabel",
-                                    wraplength=300, justify="left")
-        self.warn_label.pack(fill="x", pady=(0, 8))
+        # 候选框预览优先（先 pack 的先保留空间），字体预览在空间不足时才被压缩
+        self.preview_bg = tk.Canvas(body, width=346, height=120, highlightthickness=0,
+                                    background="#e8e8ed")
+        self.preview_bg.pack(side="top", fill="both", expand=True)
+        self.preview_bg.bind("<Configure>", lambda e: self._schedule_preview(150))
 
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x")
-        ttk.Button(actions, text="保存到库", command=self.save_to_library).pack(fill="x", pady=3)
-        ttk.Button(actions, text="导出皮肤包…", command=self.export_skin).pack(fill="x", pady=3)
-        ttk.Button(actions, text="导出并立即安装", command=self.export_and_install).pack(fill="x", pady=3)
-        ttk.Button(actions, text="查看生成的 CSS", command=self.show_css).pack(fill="x", pady=3)
-
-        ttk.Label(frame, style="Hint.TLabel", wraplength=300, justify="left",
-                  text=(
-                      "操作规范：\n"
-                      "1) 调整各项，预览实时变化。\n"
-                      "2) 满意后『保存到库』。\n"
-                      "3) 『导出皮肤包』生成可分享目录。\n"
-                      "4) 『导出并立即安装』写入本机扩\n"
-                      "   展目录并编译 schema。\n"
-                      "5) 安装后需注销重新登录。\n"
-                      "注意：预览为近似效果。"
-                  )).pack(fill="x", pady=(12, 0))
+        # 原来这里还有一块「字体效果预览」，实际与候选框预览里的普通/选中文字重复，
+        # 却要占 150px —— 删掉后右栏在默认窗口大小下才放得下全部内容。
 
     # ----- 数据同步 -----
     def _collect_skin(self) -> Skin:
@@ -747,7 +757,8 @@ class EditorWindow:
             c.configure(height=needed_h)
 
         box_x0 = max(4, (canvas_w - box_w) / 2)
-        box_y0 = 14
+        # 画布比内容高时上下居中，别让候选框孤零零贴在顶部
+        box_y0 = max(14, (canvas_h - box_h) / 2)
         box_x1 = box_x0 + box_w
         box_y1 = box_y0 + box_h
         r = min(max(skin.border_radius, 0), int(min(box_w, box_h) // 2))
@@ -824,7 +835,6 @@ class EditorWindow:
             c.create_text(box_x1 - cp - 6, y + item_h / 2, text="…", anchor="e",
                           fill=text_color, font=tf)
 
-        self._update_font_preview(skin, base_bg)
 
     def _preview_tkfont(self, skin: Skin) -> tkfont.Font:
         size = max(int(skin.font_size), 6)
@@ -896,43 +906,6 @@ class EditorWindow:
         pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
                x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
         return c.create_polygon(pts, smooth=True, **kw)
-
-    def _update_font_preview(self, skin=None, base_bg=None):
-        c = self.preview_font
-        c.delete("all")
-        skin = skin or self._collect_skin()
-        tf = self._preview_tkfont(skin)
-        line_h = tf.metrics("linespace")
-        if c.winfo_height() < line_h * 2 + 56:
-            c.configure(height=line_h * 2 + 56)
-
-        canvas_bg = "#e8e8ed"
-        # 用候选框/选中项的真实底色做衬底，否则深色皮肤的白字在这块浅灰画布上看不见。
-        # base_bg 由 update_preview 传入（图片模式下是图片取样色），保证和候选框一致。
-        panel_bg = base_bg or _blend_hex(skin.bg_color, canvas_bg)
-        active_bg, _ = _active_colors(skin, panel_bg)
-        sample = "候选词 ABC abc 123"
-        pad = 3
-        label_font = ("Sans", 9)
-
-        y1 = 10
-        tag = c.create_text(12, y1 + line_h / 2, text="普通:", fill="#666",
-                            anchor="w", font=label_font)
-        x1 = c.bbox(tag)[2] + 10
-        w_sample = tf.measure(sample)
-        c.create_rectangle(x1 - pad, y1 - pad, x1 + w_sample + pad, y1 + line_h + pad,
-                           fill=panel_bg, outline="")
-        c.create_text(x1, y1, text=sample, fill=_blend_hex(skin.text_color, panel_bg),
-                      anchor="nw", font=tf)
-
-        y2 = y1 + line_h + 12
-        tag2 = c.create_text(12, y2 + line_h / 2, text="选中:", fill="#666",
-                             anchor="w", font=label_font)
-        x2 = c.bbox(tag2)[2] + 10
-        c.create_rectangle(x2 - pad, y2 - pad, x2 + w_sample + pad, y2 + line_h + pad,
-                           fill=active_bg, outline="")
-        c.create_text(x2, y2, text=sample, fill=_active_colors(skin, panel_bg)[1],
-                      anchor="nw", font=tf)
 
     def _update_warnings(self, skin):
         msgs = []
