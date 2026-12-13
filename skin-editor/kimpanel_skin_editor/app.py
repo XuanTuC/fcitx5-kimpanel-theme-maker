@@ -186,7 +186,7 @@ class EditorWindow:
         self.win.title(f"编辑皮肤 — {skin.name}")
         screen_w = self.win.winfo_screenwidth()
         screen_h = self.win.winfo_screenheight()
-        win_w = min(1200, screen_w - 80)
+        win_w = min(1320, screen_w - 80)
         win_h = min(880, screen_h - 80)
         x = max(0, (screen_w - win_w) // 2)
         y = max(0, (screen_h - win_h) // 2)
@@ -239,15 +239,25 @@ class EditorWindow:
         paned.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self._build_form(paned)
         self._build_preview(paned)
-        self.win.after(30, lambda: self._adjust_sash(paned))
+        self.win.bind("<Map>", lambda e: self.win.after_idle(
+            lambda: self._adjust_sash(paned)), add="+")
 
     def _adjust_sash(self, paned):
-        w = paned.winfo_width()
-        if w > 100:
-            paned.sashpos(0, int(w * 0.65))
+        """等窗口真正布局出宽度后再定分隔位置，否则 sashpos 会被忽略。"""
+        try:
+            w = paned.winfo_width()
+        except tk.TclError:
+            return
+        if w < 400:
+            self.win.after(80, lambda: self._adjust_sash(paned))
+            return
+        paned.sashpos(0, int(w * 0.5))
 
     # ----- 字段可见性规则 -----
     _FIELD_ORDER = _ordered_field_keys()
+
+    # 这些字段一变就要重建表单（它们控制别的字段是否显示）
+    _REBUILD_ON_CHANGE = {"panel_bg_mode", "highlight_bg_mode"}
 
     # 依赖其它字段取值的可见性规则；没有列出的字段始终可见
     _VISIBLE_WHEN = {
@@ -272,7 +282,7 @@ class EditorWindow:
 
     def _build_form(self, parent):
         outer = ttk.LabelFrame(parent, text="自定义项", padding=4)
-        parent.add(outer, weight=3)
+        parent.add(outer, weight=1)
 
         canvas = tk.Canvas(outer, highlightthickness=0, background="#f4f5f7")
         scroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
@@ -298,10 +308,11 @@ class EditorWindow:
         # ---- 永久行 ----
         name_row = ttk.Frame(self.form, padding=(6, 8, 6, 4))
         name_row.pack(fill="x")
-        ttk.Label(name_row, text="皮肤名称", width=14).pack(side="left")
+        ttk.Label(name_row, text="皮肤名称", width=11).pack(side="left")
         self.name_var = tk.StringVar(value=self.skin.name)
         self.name_var.trace_add("write", lambda *_: self._on_change())
-        ttk.Entry(name_row, textvariable=self.name_var, font=("Sans", 11, "bold")).pack(side="left", fill="x", expand=True)
+        ttk.Entry(name_row, textvariable=self.name_var, width=16,
+                  font=("Sans", 11, "bold")).pack(side="left", fill="x", expand=True)
 
         ttk.Separator(self.form).pack(fill="x", pady=4)
 
@@ -314,8 +325,10 @@ class EditorWindow:
     def _rebuild_fields(self):
         self._rebuilding = True
 
-        # 保存当前所有 var 的值（隐藏字段保留原值，不清 vars）
-        saved = {}
+        # 先铺一层"皮肤当前值"，再用控件实时值覆盖。
+        # 否则首屏不可见、之后才显示的字段（如 panel_image_path）会退回到字段默认值，
+        # 把已保存的图片路径丢掉。
+        saved = {f.key: getattr(self.skin, f.key) for f in FIELD_DEFS}
         for key, var in self.vars.items():
             if key not in FIELD_DEFS_BY_KEY:
                 continue
@@ -339,6 +352,11 @@ class EditorWindow:
         if hasattr(self, "preview_bg"):
             self._on_change()
 
+    def _schedule_rebuild(self):
+        if self._loading or self._rebuilding:
+            return
+        self.win.after_idle(self._rebuild_fields)
+
     def _add_help(self, row, text):
         if not text:
             return
@@ -349,13 +367,13 @@ class EditorWindow:
     def _build_field_row(self, fdef, saved_value=None):
         row = ttk.Frame(self.fields_frame, padding=(6, 1))
         row.pack(fill="x")
-        ttk.Label(row, text=fdef.label, width=14).pack(side="left")
+        ttk.Label(row, text=fdef.label, width=11).pack(side="left")
 
         if fdef.kind == "color":
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
-            ttk.Entry(row, textvariable=var, width=12).pack(side="left")
-            swatch = tk.Label(row, width=3, relief="solid", borderwidth=1)
+            ttk.Entry(row, textvariable=var, width=8).pack(side="left")
+            swatch = tk.Label(row, width=2, relief="solid", borderwidth=1)
             swatch.pack(side="left", padx=4)
 
             trans_var = tk.BooleanVar(value=var.get().strip().lower() == "transparent")
@@ -381,7 +399,7 @@ class EditorWindow:
                     v.set(rgb[1] + alpha)  # 保留原有 alpha，避免选色后透明度被清零
                     tv.set(False)
 
-            ttk.Button(row, text="选色", width=6, command=pick).pack(side="left")
+            ttk.Button(row, text="选色", width=4, command=pick).pack(side="left")
             var.trace_add("write", lambda *_a, v=var, s=swatch: self._sync_color(v, s))
             def _sync_trans_from_var(*_):
                 is_trans = var.get().strip().lower() == "transparent"
@@ -395,7 +413,7 @@ class EditorWindow:
         elif fdef.kind in ("int", "float"):
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
-            ttk.Spinbox(row, textvariable=var, width=10,
+            ttk.Spinbox(row, textvariable=var, width=7,
                         from_=fdef.minimum if fdef.minimum is not None else 0,
                         to=fdef.maximum if fdef.maximum is not None else 1000,
                         increment=0.05 if fdef.kind == "float" else 1).pack(side="left")
@@ -410,25 +428,32 @@ class EditorWindow:
         elif fdef.kind == "choice":
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
-            for choice in fdef.choices:
-                ttk.Radiobutton(row, text=choice, variable=var, value=choice).pack(side="left", padx=2)
-            var.trace_add("write", lambda *_: self._rebuild_fields() if not self._loading and not self._rebuilding else None)
+            if len(fdef.choices) > 4:
+                # 选项太多（如字重 12 种）用单选框会溢出，改下拉框
+                ttk.Combobox(row, textvariable=var, values=list(fdef.choices),
+                             state="readonly", width=12).pack(side="left")
+            else:
+                for choice in fdef.choices:
+                    ttk.Radiobutton(row, text=choice, variable=var,
+                                    value=choice).pack(side="left", padx=2)
+            if fdef.key in self._REBUILD_ON_CHANGE:
+                var.trace_add("write", lambda *_: self._schedule_rebuild())
             self._add_help(row, fdef.help)
 
         elif fdef.kind == "font":
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
             cb = ttk.Combobox(row, textvariable=var, values=_SYSTEM_FONTS,
-                              state="normal", width=22)
+                              state="normal", width=16)
             cb.pack(side="left")
             self._add_help(row, fdef.help)
 
         else:  # str
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
-            ttk.Entry(row, textvariable=var, width=24).pack(side="left", fill="x", expand=True)
+            ttk.Entry(row, textvariable=var, width=14).pack(side="left", fill="x", expand=True)
             if "path" in fdef.key:
-                ttk.Button(row, text="浏览", width=6,
+                ttk.Button(row, text="浏览", width=4,
                            command=lambda v=var: self._pick_file(v)).pack(side="left", padx=4)
             self._add_help(row, fdef.help)
 
@@ -455,7 +480,7 @@ class EditorWindow:
 
     def _build_preview(self, parent):
         frame = ttk.LabelFrame(parent, text="实时预览 / 操作", padding=10)
-        parent.add(frame, weight=2)
+        parent.add(frame, weight=1)
 
         title_row = ttk.Frame(frame)
         title_row.pack(anchor="w", fill="x")
@@ -679,6 +704,7 @@ class EditorWindow:
         c.create_line(cursor_x, y + 1, cursor_x, y + line_h, fill=text_color, width=1)
         y += preedit_h + 6
 
+        dropped = 0
         for i, (label, item_w) in enumerate(zip(labels, item_ws)):
             state = "active" if i == 0 else ("hover" if i == 1 else "")
             if skin.vertical:
@@ -686,13 +712,20 @@ class EditorWindow:
                                 text_color, hover_bg, active_bg, active_text, hl_path)
                 y += item_h + item_gap
             else:
-                if x + item_w > box_x1 - cp:
+                # +1 是容差：测量与实际绘制差一两个像素时不要把最后一个挤掉
+                if x + item_w > box_x1 - cp + 1:
+                    dropped = len(labels) - i
                     break
                 self._draw_item(c, x, y, item_w, item_h, skin, tf, label, state,
                                 text_color, hover_bg, active_bg, active_text, hl_path)
                 x += item_w + item_gap
 
-        self._update_font_preview(skin)
+        if dropped:
+            # 预览区宽度有限；真机上面板会继续变宽，这里用省略号说明后面还有候选词
+            c.create_text(box_x1 - cp - 6, y + item_h / 2, text="…", anchor="e",
+                          fill=text_color, font=tf)
+
+        self._update_font_preview(skin, base_bg)
 
     def _preview_tkfont(self, skin: Skin) -> tkfont.Font:
         size = max(int(skin.font_size), 6)
@@ -765,24 +798,41 @@ class EditorWindow:
                x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
         return c.create_polygon(pts, smooth=True, **kw)
 
-    def _update_font_preview(self, skin=None):
+    def _update_font_preview(self, skin=None, base_bg=None):
         c = self.preview_font
         c.delete("all")
         skin = skin or self._collect_skin()
         tf = self._preview_tkfont(skin)
         line_h = tf.metrics("linespace")
-        needed_h = line_h * 2 + 44
-        if c.winfo_height() < needed_h:
-            c.configure(height=needed_h)
-        base = "#e8e8ed"
+        if c.winfo_height() < line_h * 2 + 56:
+            c.configure(height=line_h * 2 + 56)
+
+        canvas_bg = "#e8e8ed"
+        # 用候选框/选中项的真实底色做衬底，否则深色皮肤的白字在这块浅灰画布上看不见。
+        # base_bg 由 update_preview 传入（图片模式下是图片取样色），保证和候选框一致。
+        panel_bg = base_bg or _blend_hex(skin.bg_color, canvas_bg)
+        active_bg = _blend_hex(skin.active_bg, panel_bg)
         sample = "候选词 ABC abc 123"
-        active_bg = _blend_hex(skin.active_bg, base)
-        c.create_text(12, 10, text="普通:", fill="#666", anchor="nw", font=("Sans", 9))
-        c.create_text(56, 10, text=sample, fill=_blend_hex(skin.text_color, base),
+        pad = 3
+        label_font = ("Sans", 9)
+
+        y1 = 10
+        tag = c.create_text(12, y1 + line_h / 2, text="普通:", fill="#666",
+                            anchor="w", font=label_font)
+        x1 = c.bbox(tag)[2] + 10
+        w_sample = tf.measure(sample)
+        c.create_rectangle(x1 - pad, y1 - pad, x1 + w_sample + pad, y1 + line_h + pad,
+                           fill=panel_bg, outline="")
+        c.create_text(x1, y1, text=sample, fill=_blend_hex(skin.text_color, panel_bg),
                       anchor="nw", font=tf)
-        y2 = 10 + line_h + 8
-        c.create_text(12, y2, text="选中:", fill="#666", anchor="nw", font=("Sans", 9))
-        c.create_text(56, y2, text=sample, fill=_blend_hex(skin.active_text, active_bg),
+
+        y2 = y1 + line_h + 12
+        tag2 = c.create_text(12, y2 + line_h / 2, text="选中:", fill="#666",
+                             anchor="w", font=label_font)
+        x2 = c.bbox(tag2)[2] + 10
+        c.create_rectangle(x2 - pad, y2 - pad, x2 + w_sample + pad, y2 + line_h + pad,
+                           fill=active_bg, outline="")
+        c.create_text(x2, y2, text=sample, fill=_blend_hex(skin.active_text, active_bg),
                       anchor="nw", font=tf)
 
     def _update_warnings(self, skin):
@@ -981,9 +1031,10 @@ class App(tk.Tk):
         bar = ttk.Frame(self, padding=(12, 10))
         bar.pack(side="top", fill="x")
         ttk.Label(bar, text="kimpanel 皮肤编辑器", style="Title.TLabel").pack(side="left")
-        self.env_label = ttk.Label(bar, text="", style="Hint.TLabel")
-        self.env_label.pack(side="right")
+        # 链接先 pack 到右侧：pack 后装的控件在窗口变窄时先被压缩
         self._setup_kimpanel_link(bar)
+        self.env_label = ttk.Label(bar, text="", style="Hint.TLabel")
+        self.env_label.pack(side="right", padx=(14, 10))
 
         main = ttk.Frame(self, padding=(10, 0, 10, 10))
         main.pack(fill="both", expand=True)
@@ -1183,16 +1234,18 @@ class App(tk.Tk):
             _reload_kimpanel_extension(parent=self)
 
     def _check_environment(self):
+        # 顶部空间有限，用短标签；完整说明放在悬停提示里
         parts = []
         if storage.kimpanel_installed():
             parts.append("✓ kimpanel 扩展")
         else:
-            parts.append("✗ 未检测到 kimpanel 扩展")
+            parts.append("✗ 无 kimpanel 扩展")
         if shutil.which("glib-compile-schemas"):
-            parts.append("✓ glib-compile-schemas")
+            parts.append("✓ glib")
         else:
-            parts.append("✗ 缺少 glib-compile-schemas")
+            parts.append("✗ 缺 glib")
         self.env_label.configure(text="    ".join(parts))
+        ToolTip(self.env_label, "✓/✗ 表示是否检测到 kimpanel 扩展目录与 glib-compile-schemas")
 
     def _setup_kimpanel_link(self, parent):
         self.kimpanel_link = tk.Label(parent, text="安装 kimpanel 扩展",

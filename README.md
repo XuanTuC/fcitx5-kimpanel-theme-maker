@@ -3,6 +3,8 @@
 为 GNOME Shell 的 [kimpanel 扩展](https://github.com/wengxt/gnome-shell-extension-kimpanel)
 可视化制作、管理、导出与安装候选框皮肤（主题）。
 
+![编辑器与实时预览](docs/screenshots/editor-macos.png)
+
 | 路径 | 说明 |
 |---|---|
 | [`skin-editor/`](skin-editor/) | 皮肤编辑器本体（Python + Tkinter GUI） |
@@ -40,6 +42,18 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 - **没有背景模糊**，只能做半透明（`#RRGGBBAA` 或背景图透明度）
 - 字体与横竖排是**全局 GSettings**，不是每个皮肤各自独立
 - 只在 Manjaro + GNOME Shell 51.1（Wayland）+ kimpanel v94 上实测
+
+## 截图
+
+编辑器 · 竖排候选词 + 自定义背景图（按 `cover` 裁剪填满）：
+
+![编辑器竖排](docs/screenshots/editor-image-vertical.png)
+
+皮肤库（行首 `*` 为当前已安装主题）：
+
+![皮肤库](docs/screenshots/skin-library.png)
+
+> 截图使用示例皮肤，仅用于展示界面；实际效果以 GNOME Shell 渲染为准。
 
 ## 兼容性
 

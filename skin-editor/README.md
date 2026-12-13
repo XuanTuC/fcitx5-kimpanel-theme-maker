@@ -7,6 +7,8 @@
 的项目结构，导出的皮肤包与其完全兼容：
 一套皮肤 = `stylesheet.css` + `gschema.xml` + 背景图 + `install.sh`。
 
+![编辑器与实时预览](../docs/screenshots/editor-macos.png)
+
 ---
 
 ## 前提条件
@@ -122,6 +124,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 ### 1. 皮肤库（主窗口）
 
+![皮肤库](../docs/screenshots/skin-library.png)
+
 启动后是「皮肤库」窗口：
 
 - 列表显示库中所有皮肤，**行首带 `*` 的是当前已安装到系统的主题**。
@@ -156,6 +160,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 ### 3. 预览
 
+![竖排 + 自定义背景图](../docs/screenshots/editor-image-vertical.png)
+
 右侧「实时预览」按生成的 CSS 语义近似渲染：会画出预编辑文字 + 5 个候选词
 （**第 1 个演示选中态、第 2 个演示悬停态**），背景图按 `cover` 裁剪，宽度/高度自适应。
 
@@ -164,6 +170,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 - 预览下方红字是**校验警告**（颜色格式错误、图片不存在、字体名为空、字重非法等），
   保存/导出前会再确认一次。
 - 预览是近似渲染（Tk 画布 vs Pango/St），最终效果以 GNOME Shell 实际渲染为准。
+- 预览区放不下全部候选词时会画一个 `…` 表示后面还有（真机上面板会继续变宽）。
+- 上文截图均使用示例皮肤。
 
 ### 4. 保存到库
 
