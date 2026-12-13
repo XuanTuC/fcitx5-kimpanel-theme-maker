@@ -29,6 +29,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 - 表单化编辑候选框外观：背景色或背景图、圆角、阴影、描边、内边距、文字色、
   选中/悬停高亮、候选词横排竖排、字体族/字号/字重
+- **跟随系统**：选中项使用系统强调色（`-st-accent-color`），以及 light/dark 两套样式表
+  随系统深浅模式自动切换（`stylesheet-light.css` / `stylesheet-dark.css`）
 - 实时预览：画出预编辑文字 + 5 个候选词（第 1 个演示选中、第 2 个演示悬停）
 - 皮肤库：新建 / 复制 / 删除 / 保存 / 导入 / 导出
 - 导出可直接安装的皮肤包：`stylesheet.css` + `gschema.xml` + 背景图 +
@@ -41,6 +43,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
   **背景图只能 `cover` 整体填充，无法定位到某个点**
 - **没有背景模糊**，只能做半透明（`#RRGGBBAA` 或背景图透明度）
 - 字体与横竖排是**全局 GSettings**，不是每个皮肤各自独立
+- 系统强调色需要 **GNOME 47+**，light/dark 变体需要 **GNOME 45+**；变体只切换颜色，
+  背景图/圆角/阴影/字体两套共用
 - 只在 Manjaro + GNOME Shell 51.1（Wayland）+ kimpanel v94 上实测
 
 ## 截图
@@ -48,6 +52,10 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 编辑器 · 竖排候选词 + 自定义背景图（按 `cover` 裁剪填满）：
 
 ![编辑器竖排](docs/screenshots/editor-image-vertical.png)
+
+跟随系统：选中项用系统强调色，预览可切换 light/dark 两套配色：
+
+![跟随系统深浅模式](docs/screenshots/editor-follow-system.png)
 
 皮肤库（行首 `*` 为当前已安装主题）：
 

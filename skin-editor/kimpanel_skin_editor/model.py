@@ -153,8 +153,9 @@ FIELD_DEFS: list[FieldHelp] = [
     FieldHelp(
         "highlight_bg_mode", "选中背景", "choice",
         "选中候选项背景的生成方式。'纯色'使用 background-color；'自定义图片'把图片等比裁剪填满"
-        "候选项区域。",
-        "纯色", choices=("纯色", "自定义图片"),
+        "候选项区域；'系统强调色'使用 GNOME 的 -st-accent-color，随系统强调色设置变化"
+        "（需要 GNOME 47+，45/46 上会取不到值而显示为灰色）。",
+        "纯色", choices=("纯色", "自定义图片", "系统强调色"),
     ),
     FieldHelp(
         "panel_image_path", "panel.png 路径", "str",
@@ -166,6 +167,43 @@ FIELD_DEFS: list[FieldHelp] = [
         "highlight_image_path", "highlight.png 路径", "str",
         "导出时作为 highlight.png 的图片。任意尺寸/比例都可以，会等比裁剪填满选中项区域。",
         "",
+    ),
+    FieldHelp(
+        "follow_system", "跟随系统深浅模式", "bool",
+        "开启后导出 stylesheet-light.css + stylesheet-dark.css 两个变体，GNOME Shell 会按"
+        "系统「深浅模式」自动选用对应的一个（需要 GNOME 45+）。变体只改变颜色，"
+        "背景图、圆角、阴影、内边距、字体在两套里共用。",
+        False,
+    ),
+    FieldHelp(
+        "dark_bg_color", "深色·背景色", "color",
+        "深色变体里候选框的背景色。",
+        "#2d2d2d",
+    ),
+    FieldHelp(
+        "dark_text_color", "深色·文字色", "color",
+        "深色变体里候选词的文字色。",
+        "#f0f0f0",
+    ),
+    FieldHelp(
+        "dark_hover_color", "深色·悬停背景色", "color",
+        "深色变体里鼠标悬停时的背景色，通常是很淡的白色。",
+        "#ffffff1a",
+    ),
+    FieldHelp(
+        "dark_active_bg", "深色·选中背景色", "color",
+        "深色变体里选中候选词的背景色（仅在「选中背景 = 纯色」时使用）。",
+        "#0a84ff",
+    ),
+    FieldHelp(
+        "dark_active_text", "深色·选中文字色", "color",
+        "深色变体里选中候选词的文字色。",
+        "#ffffff",
+    ),
+    FieldHelp(
+        "dark_panel_border_color", "深色·描边颜色", "color",
+        "深色变体里候选框描边颜色（仅在「候选框描边」大于 0 时可见）。",
+        "#ffffff33",
     ),
     FieldHelp(
         "image_opacity", "图片不透明度", "float",
@@ -247,6 +285,15 @@ class Skin:
 
     # 排版
     vertical: bool = False
+
+    # 跟随系统深浅模式
+    follow_system: bool = False
+    dark_bg_color: str = "#2d2d2d"
+    dark_text_color: str = "#f0f0f0"
+    dark_hover_color: str = "#ffffff1a"
+    dark_active_bg: str = "#0a84ff"
+    dark_active_text: str = "#ffffff"
+    dark_panel_border_color: str = "#ffffff33"
 
     # 背景图
     panel_bg_mode: str = "纯色"

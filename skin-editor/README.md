@@ -30,6 +30,9 @@
   别的桌面没有这套机制。
 - **GNOME Shell 45 及以上**（推荐；本工具在 **51.1** 上验证）。
   GNOME 42–44 用的是扩展的旧版实现，DOM/样式类可能不同，未验证。
+  两个可选功能的门槛更高：
+  - **跟随系统深浅模式**（生成 `stylesheet-light.css` / `stylesheet-dark.css`）需要 **GNOME 45+**；
+  - **系统强调色**（`-st-accent-color`）需要 **GNOME 47+**，45/46 上取不到值会退回灰色。
 - **Wayland 与 X11 都可以**。编辑器本身是 Tk 程序，在 Wayland 会话里经 XWayland 运行。
 - 需要能用 `gnome-extensions` 命令（`gnome-shell` 包自带），用于安装后一键重载。
 
@@ -69,6 +72,7 @@ Python 3.14.10 · Tk 8.6 · Pillow 13.0.0 · glib 2.90.1
 
 - 改 GNOME 下 kimpanel 候选框/预编辑框的外观：背景色或背景图、圆角、阴影、描边、
   内边距、文字颜色、候选词高亮（选中/悬停）、候选词排列（横排/竖排）、字体族/字号/字重。
+- 跟随系统：选中项用系统强调色（`-st-accent-color`），或用 light/dark 两套样式表随系统深浅模式自动切换。
 - 把配置存成皮肤、导出成可分享的皮肤包、备份/还原扩展原有主题。
 
 **不能做的（别踩空）：**
@@ -83,6 +87,9 @@ Python 3.14.10 · Tk 8.6 · Pillow 13.0.0 · glib 2.90.1
 - **没有真正的背景模糊**。St 不支持 backdrop blur，只能做半透明（`#RRGGBBAA` 或背景图透明度）。
 - 字体 / 横竖排是**全局设置**（写进 GSettings），不是每个皮肤各自独立：
   装皮肤会覆盖当前的 `font` 与 `vertical`。
+- light/dark 变体**只切换颜色**：背景图、圆角、阴影、内边距、字体在两套里共用，
+  不能给浅色/深色各配一张背景图（需要的话导出两个皮肤）。
+- 预览里的系统强调色是**近似色**（按系统 accent 名称映射），实际颜色由 Shell 决定。
 
 ### 推荐搭配
 
@@ -148,6 +155,11 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 | 文字 | 文字色、悬停色、选中文字色、字体、字号、加粗、字重 |
 | 外观 | 圆角、阴影模糊/偏移/不透明度、描边粗细/颜色、内容内边距、候选项圆角、候选项上下/左右边距 |
 | 排版 | 竖排候选词 |
+| 跟随系统 | 跟随系统深浅模式，以及深色变体用的 6 个颜色（背景/文字/悬停/选中背景/选中文字/描边） |
+
+「选中背景」有三种模式：`纯色`、`自定义图片`、`系统强调色`。选「系统强调色」时
+`选中背景色` 与 `选中文字色` 会自动隐藏——前景由 `-st-accent-fg-color` 给出，
+不用自己猜该配黑字还是白字。
 
 几点说明：
 
@@ -169,6 +181,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 - 下方「字体效果预览」对比普通文字色和选中文字色的实际观感。
 - 预览下方红字是**校验警告**（颜色格式错误、图片不存在、字体名为空、字重非法等），
   保存/导出前会再确认一次。
+- 打开了「跟随系统深浅模式」时，预览右上角会有「深色变体」开关（默认跟随系统当前深浅模式），
+  用来分别检查两套配色。
 - 预览是近似渲染（Tk 画布 vs Pango/St），最终效果以 GNOME Shell 实际渲染为准。
 - 预览区放不下全部候选词时会画一个 `…` 表示后面还有（真机上面板会继续变宽）。
 - 上文截图均使用示例皮肤。
@@ -189,7 +203,8 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 ```text
 <名称>/
-├── stylesheet.css                                    # 皮肤样式
+├── stylesheet.css                                    # 皮肤样式（跟随系统时改为 ↓ 两个变体）
+├── stylesheet-light.css / stylesheet-dark.css        # 仅"跟随系统深浅模式"时生成
 ├── org.gnome.shell.extensions.kimpanel.gschema.xml   # font / vertical 默认值
 ├── panel.png / highlight.png                         # 仅"自定义图片"模式才生成
 ├── install.sh                                        # 安装（可执行）
@@ -213,9 +228,11 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 做的事：导出到 `~/.local/share/kimpanel-skin-editor/<名称>/` → 运行其中的 `install.sh`：
 
-1. 检查 `glib-compile-schemas` 与扩展目录；
-2. 把扩展原有的 `stylesheet.css` 备份成 `stylesheet.css.skin-editor.bak`；
-3. 拷贝 `stylesheet.css`（+ 需要的 png）到扩展目录；
+1. 检查 `glib-compile-schemas` 与扩展目录，并按需提示 GNOME Shell 版本不够；
+2. **首次安装时**把扩展原有的样式备份到 `.skin-editor-backup/`（之后不再覆盖，
+   避免把上一个皮肤误当成"原样式"）；
+3. 先删掉 `stylesheet.css` / `stylesheet-light.css` / `stylesheet-dark.css` 三种文件名，
+   再拷贝本皮肤需要的样式（+ 需要的 png）——这样"单文件皮肤"和"变体皮肤"可以来回切换而不残留；
 4. 把 schema 装进 `$XDG_DATA_HOME/glib-2.0/schemas/` 并编译；
 5. **把字体与横竖排写进 GSettings**（会覆盖当前设置，见下文原因）。
 
@@ -232,8 +249,10 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 
 进入任一皮肤包目录运行 `./uninstall.sh`：
 
-- 删除扩展目录里的 `stylesheet.css`、`panel.png`、`highlight.png`；
-- 若存在 `stylesheet.css.skin-editor.bak`，**还原成扩展自带的原样式**；
+- 删除扩展目录里的 `stylesheet.css`、`stylesheet-light.css`、`stylesheet-dark.css`、
+  `panel.png`、`highlight.png`；
+- 若有 `.skin-editor-backup/`，**把备份的原样式还原回去**（旧版本的
+  `stylesheet.css.skin-editor.bak` 也兼容）；
 - 不动扩展本身，也不动 GSettings（`font` / `vertical` 保持上次安装的值）。
 
 ### 文件都在哪
@@ -244,7 +263,7 @@ cd fcitx5-kimpanel-theme-maker/skin-editor
 | 当前已安装主题的记录 | `$XDG_DATA_HOME/kimpanel-skin-editor/current_theme.txt` |
 | GUI 安装时的导出目录 | `$XDG_DATA_HOME/kimpanel-skin-editor/<名称>/` |
 | 装到系统的样式表 | `$XDG_DATA_HOME/gnome-shell/extensions/kimpanel@kde.org/stylesheet.css` |
-| 原样式备份 | 同目录 `stylesheet.css.skin-editor.bak` |
+| 原样式备份 | 同目录 `.skin-editor-backup/`（旧版本为 `stylesheet.css.skin-editor.bak`） |
 | GSettings schema | `$XDG_DATA_HOME/glib-2.0/schemas/` |
 
 `XDG_DATA_HOME` 未设置时等同于 `~/.local/share`。GUI 的检测与 `install.sh` 的写入位置
@@ -275,6 +294,41 @@ gsettings set org.gnome.shell.extensions.kimpanel vertical true
 
 ---
 
+## 跟随系统强调色与深浅模式
+
+**强调色**：GNOME Shell 的 St 引擎不认 GTK 的 `var(--accent-bg-color)` 这类变量，
+写了会静默失效并回退成灰色。要跟随系统强调色必须用 Shell 原生变量：
+
+```css
+.kimpanel-candidate-item:active {
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;   /* 强调色上的对比色，由 Shell 计算 */
+}
+```
+
+工具里把「选中背景」设为 **系统强调色** 就会生成上面这段。注意 `-st-accent-color`
+是 **GNOME 47** 引入的，45/46 上仍然会退回灰色（编辑器与 `install.sh` 都会提示）。
+
+**深浅模式**：GNOME Shell 加载扩展样式表时按这个顺序找，**命中第一个就停**：
+
+```text
+${sessionMode}-${variant}.css   →   stylesheet-${variant}.css
+   →   ${sessionMode}.css       →   stylesheet.css
+```
+
+`${variant}` 由 `Main.getStyleVariant()` 给出（`light` / `dark`），所以只要提供
+`stylesheet-light.css` 和 `stylesheet-dark.css`，候选框就会随系统深浅模式自动切换——
+切换是**实时**的，不用注销（Shell 会重新加载 `-light.css` / `-dark.css`）。
+也正因为"命中第一个就停"，变体文件存在时 `stylesheet.css` 不会被加载，
+不需要像某些教程那样清空 `stylesheet.css`。
+
+打开「跟随系统深浅模式」后，编辑器会要求你填深色变体的 6 个颜色，导出时同时生成两个文件。
+版本门槛是 **GNOME 45+**（变体机制从 45 开始有）。
+
+![跟随系统 + 强调色（深色变体）](../docs/screenshots/editor-follow-system.png)
+
+---
+
 ## 常见问题排查
 
 **装完没有任何变化**
@@ -302,6 +356,16 @@ gsettings get org.gnome.shell.extensions.kimpanel font
 先在同一个会话里跑一次 `install.sh`（它会把 schema 编译进
 `$XDG_DATA_HOME/glib-2.0/schemas/`），再执行 `gsettings set`。
 如果是 SSH/无图形会话，可能没有 D-Bus session，此时只能手动设置。
+
+**选中项是灰色 / 强调色不生效**
+`-st-accent-color` 需要 GNOME 47+；用 `gnome-shell --version` 确认。另外别自己把它改成
+`var(--accent-bg-color)` 之类 GTK 变量——St 不认，会静默失效。
+
+**切换系统深色模式，候选框没跟着变**
+1. 皮肤必须是「跟随系统深浅模式」，导出包里要有 `stylesheet-light.css` **和**
+   `stylesheet-dark.css`（只装一个的话另一个模式会退回 `stylesheet.css`）；
+2. 确认扩展目录里没有残留的旧 `stylesheet.css`（本工具的安装脚本会自动清掉三种文件名）；
+3. `gnome-extensions disable/enable kimpanel@kde.org` 后重试。
 
 **journal 里刷 `percentage lengths not currently supported`**
 这是旧版本生成器写的 `background-position: 50% 50%`。用当前版本重新导出并安装即可。

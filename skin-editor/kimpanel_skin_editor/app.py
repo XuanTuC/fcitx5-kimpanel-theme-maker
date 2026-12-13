@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tkinter as tk
+from dataclasses import replace
 from tkinter import ttk, colorchooser, filedialog, messagebox, font as tkfont
 
 from PIL import Image, ImageTk, ImageDraw, ImageChops
@@ -65,6 +67,63 @@ def _get_system_fonts() -> list[str]:
 
 
 _SYSTEM_FONTS = _get_system_fonts()
+
+
+_GNOME_SHELL_MAJOR: int | None = None
+
+
+def _gnome_shell_major() -> int | None:
+    """当前 GNOME Shell 主版本号（拿不到返回 None）。"""
+    global _GNOME_SHELL_MAJOR
+    if _GNOME_SHELL_MAJOR is None:
+        try:
+            out = subprocess.check_output(["gnome-shell", "--version"], text=True,
+                                          timeout=5, stderr=subprocess.DEVNULL)
+            m = re.match(r"[^0-9]*(\d+)", out.strip())
+            _GNOME_SHELL_MAJOR = int(m.group(1)) if m else 0
+        except Exception:
+            _GNOME_SHELL_MAJOR = 0
+    return _GNOME_SHELL_MAJOR or None
+
+
+def _gsettings_get(key: str) -> str:
+    try:
+        out = subprocess.check_output(["gsettings", "get", "org.gnome.desktop.interface", key],
+                                      text=True, timeout=5, stderr=subprocess.DEVNULL)
+        return out.strip().strip("'")
+    except Exception:
+        return ""
+
+
+def _system_is_dark() -> bool:
+    return _gsettings_get("color-scheme") == "prefer-dark"
+
+
+# org.gnome.desktop.interface accent-color 的取值 → 近似色（预览用，实际由 Shell 决定）
+_ACCENT_HEX = {
+    "blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800",
+    "orange": "#ed5b00", "red": "#e62d42", "pink": "#d56199", "purple": "#9141ac",
+    "slate": "#6f8396",
+}
+
+
+def _system_accent_hex() -> str:
+    return _ACCENT_HEX.get(_gsettings_get("accent-color"), "#3584e4")
+
+
+def _contrast_fg(color: str) -> str:
+    """给强调色挑一个可读的黑/白前景（近似 -st-accent-fg-color）。"""
+    r, g, b, _ = generator._hex_to_rgba(color)
+    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
+
+
+def _active_colors(skin: Skin, over: str) -> tuple[str, str]:
+    """选中项的背景/文字色；「系统强调色」模式按系统强调色近似。"""
+    if skin.highlight_bg_mode == "系统强调色":
+        bg = _blend_hex(_system_accent_hex(), over)
+        return bg, _contrast_fg(bg)
+    bg = _blend_hex(skin.active_bg, over)
+    return bg, _blend_hex(skin.active_text, bg)
 
 
 def _tk_weight(skin: Skin) -> str:
@@ -160,6 +219,8 @@ def _ordered_field_keys() -> list[str]:
         "panel_border_width", "panel_border_color",
         "content_padding", "item_radius", "item_padding_v", "item_padding_h",
         "vertical",
+        "follow_system", "dark_bg_color", "dark_text_color", "dark_hover_color",
+        "dark_active_bg", "dark_active_text", "dark_panel_border_color",
     ]
     keys = [k for k in preferred if k in FIELD_DEFS_BY_KEY]
     keys += [f.key for f in FIELD_DEFS if f.key not in preferred]
@@ -257,25 +318,32 @@ class EditorWindow:
     _FIELD_ORDER = _ordered_field_keys()
 
     # 这些字段一变就要重建表单（它们控制别的字段是否显示）
-    _REBUILD_ON_CHANGE = {"panel_bg_mode", "highlight_bg_mode"}
+    _REBUILD_ON_CHANGE = {"panel_bg_mode", "highlight_bg_mode", "follow_system"}
 
     # 依赖其它字段取值的可见性规则；没有列出的字段始终可见
     _VISIBLE_WHEN = {
-        "bg_color": lambda modes: modes["panel_bg_mode"] == "纯色",
-        "panel_image_path": lambda modes: modes["panel_bg_mode"] == "自定义图片",
-        "active_bg": lambda modes: modes["highlight_bg_mode"] == "纯色",
-        "highlight_image_path": lambda modes: modes["highlight_bg_mode"] == "自定义图片",
-        "image_opacity": lambda modes: "自定义图片" in (
-            modes["panel_bg_mode"], modes["highlight_bg_mode"]),
+        "bg_color": lambda v: v["panel_bg_mode"] == "纯色",
+        "panel_image_path": lambda v: v["panel_bg_mode"] == "自定义图片",
+        "active_bg": lambda v: v["highlight_bg_mode"] == "纯色",
+        # 强调色模式下前景由 -st-accent-fg-color 决定，不让用户瞎猜
+        "active_text": lambda v: v["highlight_bg_mode"] != "系统强调色",
+        "highlight_image_path": lambda v: v["highlight_bg_mode"] == "自定义图片",
+        "image_opacity": lambda v: "自定义图片" in (
+            v["panel_bg_mode"], v["highlight_bg_mode"]),
+        "dark_bg_color": lambda v: v["follow_system"],
+        "dark_text_color": lambda v: v["follow_system"],
+        "dark_hover_color": lambda v: v["follow_system"],
+        "dark_active_bg": lambda v: v["follow_system"],
+        "dark_active_text": lambda v: v["follow_system"],
+        "dark_panel_border_color": lambda v: v["follow_system"],
     }
 
     @classmethod
-    def _visible_field_keys(cls, panel_bg_mode: str, highlight_bg_mode: str) -> list[str]:
-        modes = {"panel_bg_mode": panel_bg_mode, "highlight_bg_mode": highlight_bg_mode}
+    def _visible_field_keys(cls, values: dict) -> list[str]:
         keys = []
         for key in cls._FIELD_ORDER:
             rule = cls._VISIBLE_WHEN.get(key)
-            if rule is not None and not rule(modes):
+            if rule is not None and not rule(values):
                 continue
             keys.append(key)
         return keys
@@ -342,10 +410,16 @@ class EditorWindow:
             w.destroy()
         self._swatches.clear()
 
-        p_mode = self.vars.get("panel_bg_mode", tk.StringVar(value="纯色")).get()
-        h_mode = self.vars.get("highlight_bg_mode", tk.StringVar(value="纯色")).get()
+        values = {
+            "panel_bg_mode": self.vars["panel_bg_mode"].get()
+            if "panel_bg_mode" in self.vars else "纯色",
+            "highlight_bg_mode": self.vars["highlight_bg_mode"].get()
+            if "highlight_bg_mode" in self.vars else "纯色",
+            "follow_system": bool(self.vars["follow_system"].get())
+            if "follow_system" in self.vars else False,
+        }
 
-        for key in self._visible_field_keys(p_mode, h_mode):
+        for key in self._visible_field_keys(values):
             self._build_field_row(FIELD_DEFS_BY_KEY[key], saved.get(key))
 
         self._rebuilding = False
@@ -372,7 +446,8 @@ class EditorWindow:
         if fdef.kind == "color":
             default = saved_value if saved_value is not None else str(fdef.default)
             var = tk.StringVar(value=default)
-            ttk.Entry(row, textvariable=var, width=8).pack(side="left")
+            # 颜色值可能是 9 个字符（#RRGGBBAA），让它随行宽伸缩，窄窗口也不会被截断到看不清
+            ttk.Entry(row, textvariable=var, width=9).pack(side="left", fill="x", expand=True)
             swatch = tk.Label(row, width=2, relief="solid", borderwidth=1)
             swatch.pack(side="left", padx=4)
 
@@ -487,6 +562,11 @@ class EditorWindow:
         ttk.Label(title_row, text="模拟候选框效果：", style="Hint.TLabel").pack(side="left")
         self._layout_label = ttk.Label(title_row, text="", style="Hint.TLabel")
         self._layout_label.pack(side="left", padx=8)
+        self._preview_dark_var = tk.BooleanVar(value=_system_is_dark())
+        self._dark_toggle = ttk.Checkbutton(title_row, text="深色变体",
+                                            variable=self._preview_dark_var,
+                                            command=self._on_change)
+        self._dark_toggle.pack(side="right")
 
         # -- 模拟候选框（高度随内容自适应，竖排不会被裁掉）--
         self.preview_bg = tk.Canvas(frame, width=346, height=140, highlightthickness=0,
@@ -604,9 +684,29 @@ class EditorWindow:
     # ----- 预览 -----
     def update_preview(self, _event=None):
         """按生成的 CSS 语义绘制候选框：cover 填充、padding、圆角、选中/悬停。"""
-        skin = self._collect_skin()
-        self._layout_label.config(text="【竖排】" if skin.vertical else "【横排】")
-        self._update_warnings(skin)
+        base_skin = self._collect_skin()
+        self._update_warnings(base_skin)
+
+        orientation = "【竖排】" if base_skin.vertical else "【横排】"
+        skin = base_skin
+        if base_skin.follow_system:
+            dark = bool(self._preview_dark_var.get())
+            self._dark_toggle.state(["!disabled"])
+            self._layout_label.config(
+                text=orientation + ("· 深色变体" if dark else "· 浅色变体"))
+            if dark:
+                skin = replace(
+                    base_skin,
+                    bg_color=base_skin.dark_bg_color,
+                    text_color=base_skin.dark_text_color,
+                    hover_color=base_skin.dark_hover_color,
+                    active_bg=base_skin.dark_active_bg,
+                    active_text=base_skin.dark_active_text,
+                    panel_border_color=base_skin.dark_panel_border_color,
+                )
+        else:
+            self._dark_toggle.state(["disabled"])
+            self._layout_label.config(text=orientation)
 
         c = self.preview_bg
         c.delete("all")
@@ -693,8 +793,7 @@ class EditorWindow:
         # -- 内容：预编辑文字 + 候选词（第 1 个演示选中，第 2 个演示悬停）--
         text_color = _blend_hex(skin.text_color, base_bg)
         hover_bg = _blend_hex(skin.hover_color, base_bg)
-        active_bg = _blend_hex(skin.active_bg, base_bg)
-        active_text = _blend_hex(skin.active_text, active_bg)
+        active_bg, active_text = _active_colors(skin, base_bg)
         hl_path = skin.highlight_image_path if generator.highlight_image_used(skin) else ""
 
         x = box_x0 + cp + 2
@@ -811,7 +910,7 @@ class EditorWindow:
         # 用候选框/选中项的真实底色做衬底，否则深色皮肤的白字在这块浅灰画布上看不见。
         # base_bg 由 update_preview 传入（图片模式下是图片取样色），保证和候选框一致。
         panel_bg = base_bg or _blend_hex(skin.bg_color, canvas_bg)
-        active_bg = _blend_hex(skin.active_bg, panel_bg)
+        active_bg, _ = _active_colors(skin, panel_bg)
         sample = "候选词 ABC abc 123"
         pad = 3
         label_font = ("Sans", 9)
@@ -832,7 +931,7 @@ class EditorWindow:
         x2 = c.bbox(tag2)[2] + 10
         c.create_rectangle(x2 - pad, y2 - pad, x2 + w_sample + pad, y2 + line_h + pad,
                            fill=active_bg, outline="")
-        c.create_text(x2, y2, text=sample, fill=_blend_hex(skin.active_text, active_bg),
+        c.create_text(x2, y2, text=sample, fill=_active_colors(skin, panel_bg)[1],
                       anchor="nw", font=tf)
 
     def _update_warnings(self, skin):
@@ -855,6 +954,12 @@ class EditorWindow:
             msgs.append("· 字体名为空，将回退到系统默认字体")
         if skin.font_weight not in (FIELD_DEFS_BY_KEY["font_weight"].choices or ()):
             msgs.append("· 字重取值非法，将回退为 normal")
+        major = _gnome_shell_major()
+        if major:
+            if skin.highlight_bg_mode == "系统强调色" and major < 47:
+                msgs.append(f"· 「系统强调色」需要 GNOME 47+（当前 {major}），选中项会显示为灰色")
+            if skin.follow_system and major < 45:
+                msgs.append(f"· light/dark 变体样式需要 GNOME 45+（当前 {major}），只会用到 stylesheet.css")
         self.warn_label.configure(text="\n".join(msgs))
 
     def _valid_color(self, v):
@@ -975,7 +1080,9 @@ class EditorWindow:
 
     def show_css(self):
         skin = self._collect_skin()
-        css = generator.render_css(skin)
+        css = "\n\n".join(
+            f"/* ===== {name} ===== */\n{content}"
+            for name, content in generator.render_stylesheets(skin).items())
         win = tk.Toplevel(self.win)
         win.title(f"生成的 stylesheet.css — {skin.name}")
         win.geometry("680x560")

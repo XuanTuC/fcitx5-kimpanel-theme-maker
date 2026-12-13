@@ -98,8 +98,10 @@ def export_skin(skin: Skin, out_root: str) -> str:
     out_dir = os.path.join(out_root, _safe_filename(skin.name))
     os.makedirs(out_dir, exist_ok=True)
 
-    with open(os.path.join(out_dir, "stylesheet.css"), "w", encoding="utf-8") as f:
-        f.write(generator.render_css(skin))
+    sheets = generator.render_stylesheets(skin)
+    for name, content in sheets.items():
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            f.write(content)
 
     with open(
         os.path.join(out_dir, "org.gnome.shell.extensions.kimpanel.gschema.xml"),
@@ -112,7 +114,7 @@ def export_skin(skin: Skin, out_root: str) -> str:
 
     install_path = os.path.join(out_dir, "install.sh")
     with open(install_path, "w", encoding="utf-8") as f:
-        f.write(generator.render_install_sh(skin, has_panel, has_highlight))
+        f.write(generator.render_install_sh(skin, list(sheets), has_panel, has_highlight))
     _make_executable(install_path)
 
     uninstall_path = os.path.join(out_dir, "uninstall.sh")
